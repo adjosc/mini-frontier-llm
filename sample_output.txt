@@ -1,0 +1,36 @@
+PyTorch 2.14.1+cu130 on cpu
+=== Tokenizer ===
+trained 256 merges in 2.0s; vocab = 513 (256 bytes + 256 merges + 1 special)
+corpus: 560,938 chars -> 264,110 tokens (2.12 chars/token)
+first merges: ['  ', ' t', ' a', 'he', 'in', 'on', 'te', 're', ' the', 'is']
+encode('The assert statement') -> ['The', ' a', 'ss', 'er', 't', ' statement']
+
+=== Component checks ===
+[ok] tokenizer round-trip (incl. non-ASCII): 50 chars -> 41 tokens
+[ok] RoPE score depends only on distance: pos(3,10)=-2.25707  pos(203,210)=-2.25707
+[ok] causality: changing tokens 150+ leaves logits for positions 0-149 unchanged
+[ok] MoE: every token routed to exactly 2 distinct experts
+[ok] gradients reach all parameters (missing: none)
+[info] attention density vs full causal at T=200: local=0.30, local=0.30, local=0.30, sparse=0.72
+[info] parameters: 2,036,992 total, 857,344 active per token (42%)
+
+=== Training: 600 steps, batch 16 x 128 tokens ===
+step 0: val loss 6.219 (uniform guessing = ln(513) = 6.240)
+step 100: train 3.365 | val 3.419 | aux 1.079 | expert imbalance 0.50 | 17s
+step 200: train 2.664 | val 2.923 | aux 1.072 | expert imbalance 0.32 | 33s
+step 300: train 2.476 | val 2.706 | aux 1.006 | expert imbalance 0.13 | 50s
+step 400: train 2.073 | val 2.579 | aux 1.003 | expert imbalance 0.13 | 66s
+step 500: train 1.703 | val 2.543 | aux 0.992 | expert imbalance 0.07 | 82s
+step 600: train 1.674 | val 2.543 | aux 1.007 | expert imbalance 0.21 | 99s
+
+=== Generation ===
+The "while" statement
+and a "str.format()".  Numeric_TypeVar,
+Thus
+emptudes global constraints, and following converts
+the namespace in the non-structure statement.
+
+Some examples on the numeric type that imported “":"” formal”
+only the "st
+
+saved weights + tokenizer to model.pt

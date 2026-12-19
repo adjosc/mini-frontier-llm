@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini-frontier-llm bench</title>
+<style>
+:root {
+  --bench: #E5EAEF; --panel: #FAFBFC; --panel-2: #F1F4F7; --ink: #16202F; --ink-2: #536072; --ink-3: #7D8898;
+  --rule: #CBD3DC; --wire: #9AA7B6; --signal: #D4860A; --signal-soft: #F7E6C4; --trace: #2C67A3;
+  --trace-soft: #DCE7F3; --good: #2F855A; --good-soft: #DDF0E5; --bad: #B83B32; --bad-soft: #F6DEDB;
+  --head: "Bahnschrift", "DIN Alternate", "Barlow", "Segoe UI", system-ui, sans-serif;
+  --body: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --r-panel: 10px; --r-ctl: 6px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bench); color: var(--ink); font: 14px/1.5 var(--body); }
+h1, h2, h3 { font-family: var(--head); font-weight: 600; margin: 0; letter-spacing: .01em; }
+h1 { font-size: 20px; } h2 { font-size: 17px; } h3 { font-size: 14px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--trace); outline-offset: 2px; }
+.num { font-family: var(--head); font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-2); } .faint { color: var(--ink-3); }
+
+/* top bar */
+.topbar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 18px;
+  padding: 10px 20px; background: var(--ink); color: #E9EEF4; }
+.brand { display: flex; flex-direction: column; min-width: 190px; }
+.brand small { color: #9FB0C4; font-size: 12px; }
+.lamp { display: flex; align-items: center; gap: 8px; font-family: var(--head); font-size: 15px; min-width: 120px; }
+.lamp i { width: 11px; height: 11px; border-radius: 50%; background: #6B7787; box-shadow: 0 0 0 3px rgba(255,255,255,.08); }
+.lamp[data-s="training"] i { background: #F2B13B; animation: blink 1.2s infinite; }
+.lamp[data-s="paused"] i { background: #7FA7D9; }
+.lamp[data-s="done"] i, .lamp[data-s="ready"] i { background: #5CC48A; }
+.lamp[data-s="error"] i { background: #E06A5F; }
+@keyframes blink { 50% { opacity: .35; } }
+.readouts { display: flex; gap: 22px; flex: 1; flex-wrap: wrap; }
+.ro { display: flex; flex-direction: column; line-height: 1.2; }
+.ro b { font-family: var(--head); font-weight: 500; font-size: 18px; font-variant-numeric: tabular-nums; color: #fff; }
+.ro span { font-size: 12px; color: #9FB0C4; }
+.ctl { display: flex; gap: 8px; }
+.btn { border: 1px solid var(--rule); background: var(--panel); border-radius: var(--r-ctl); padding: 6px 12px;
+  cursor: pointer; font-weight: 600; }
+.btn:hover:not(:disabled) { border-color: var(--ink-2); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.primary { background: var(--signal); border-color: var(--signal); color: #1D1405; }
+.btn.dark { background: transparent; color: #E9EEF4; border-color: #4A5870; }
+.btn.small { padding: 3px 9px; font-size: 13px; }
+.topbar .btn.primary:hover:not(:disabled) { border-color: #fff; }
+
+/* layout */
+.layout { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; padding: 16px 20px 40px; }
+@media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r-panel); }
+.rail { display: flex; flex-direction: column; gap: 12px; }
+details.panel > summary { list-style: none; cursor: pointer; padding: 12px 14px; display: flex; justify-content: space-between;
+  align-items: baseline; font-family: var(--head); font-size: 15px; font-weight: 600; }
+details.panel > summary::-webkit-details-marker { display: none; }
+details.panel > summary::after { content: "+"; color: var(--ink-3); font-weight: 400; }
+details.panel[open] > summary::after { content: "\2212"; }
+details.panel > summary small { font-family: var(--body); font-weight: 400; color: var(--ink-3); font-size: 12px; margin-left: auto; margin-right: 10px; }
+.pbody { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+label.f { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--ink-2); }
+label.f input, label.f select, textarea { border: 1px solid var(--rule); border-radius: var(--r-ctl); padding: 5px 8px; background: #fff; }
+textarea { width: 100%; resize: vertical; min-height: 64px; }
+.hint { font-size: 12px; color: var(--ink-3); margin: 0; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13px; }
+.kv dt { color: var(--ink-2); } .kv dd { margin: 0; text-align: right; font-family: var(--head); font-variant-numeric: tabular-nums; }
+.radio { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.radio label { display: flex; gap: 6px; align-items: flex-start; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.note { font-size: 12.5px; padding: 6px 9px; border-radius: var(--r-ctl); background: var(--signal-soft); color: #5B3B05; }
+.chips { display: flex; flex-wrap: wrap; gap: 3px; }
+.chip { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--trace-soft); color: #173A60; white-space: pre; }
+.chip.alt { background: var(--signal-soft); color: #5B3B05; }
+.chip sub { font-size: 9.5px; color: var(--ink-3); margin-left: 3px; }
+.ckpt { display: flex; justify-content: space-between; align-items: center; font-size: 13px; padding: 4px 0;
+  border-top: 1px solid var(--panel-2); }
+
+main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+section.panel { padding: 14px 16px; }
+.sechead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.sechead .grow { flex: 1; }
+.caption { font-size: 13px; color: var(--ink-2); }
+.toggle { font-size: 13px; color: var(--ink-2); display: flex; align-items: center; gap: 5px; }
+
+/* process flow */
+.flowwrap { overflow-x: auto; padding-bottom: 6px; }
+.stages { display: flex; align-items: stretch; gap: 0; min-width: max-content; }
+.stage { width: 172px; flex: 0 0 auto; background: #fff; border: 1.5px solid var(--rule); border-radius: 8px;
+  padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; transition: border-color .25s, background-color .25s; }
+.stage.layer { width: 204px; cursor: pointer; }
+.stage.focus { border-color: var(--trace); box-shadow: 0 0 0 2px var(--trace-soft); }
+.stage.hot { border-color: var(--signal); background: #FFFCF5; }
+.stage h3 { display: flex; justify-content: space-between; align-items: baseline; }
+.stage h3 small { font-family: var(--body); font-weight: 400; font-size: 11.5px; color: var(--ink-3); }
+.lbl { font-size: 11.5px; color: var(--ink-2); display: flex; justify-content: space-between; }
+.wire { width: 26px; flex: 0 0 26px; position: relative; align-self: center; height: 2px; background: var(--wire); }
+.wire::after { content: ""; position: absolute; right: -1px; top: -4px; border-left: 6px solid var(--wire);
+  border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+.wire i { position: absolute; top: -3px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--signal); opacity: 0; }
+.wire.go i { animation: travel .32s linear; }
+@keyframes travel { 0% { left: -2px; opacity: 1; } 100% { left: 22px; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wire.go i { animation: none; } .lamp[data-s="training"] i { animation: none; } }
+.toklist { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+.toklist div { display: flex; justify-content: space-between; gap: 6px; padding: 0 4px; border-radius: 3px; white-space: pre; overflow: hidden; }
+.toklist div.cur { background: var(--signal-soft); font-weight: 600; }
+.toklist div span:last-child { color: var(--ink-3); font-size: 11px; }
+canvas.attn { width: 100%; height: 46px; display: block; border-radius: 3px; background: var(--panel-2); }
+.experts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.ex { position: relative; height: 26px; border: 1px solid var(--rule); border-radius: 4px; font-size: 11px; display: flex;
+  align-items: center; justify-content: center; color: var(--ink-3); overflow: hidden; background: #fff; }
+.ex.on { border-color: var(--signal); color: #3E2803; font-weight: 600; }
+.ex .fill { position: absolute; inset: 0; background: var(--signal); }
+.ex .aff { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--trace); opacity: .55; }
+.ex span { position: relative; }
+.ex.shared { border-style: dashed; }
+.bars { display: flex; flex-direction: column; gap: 3px; }
+.bar { display: grid; grid-template-columns: 54px 1fr 38px; gap: 6px; align-items: center; font-size: 11.5px; }
+.bar .track { height: 7px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.bar .track b { display: block; height: 100%; background: var(--trace); }
+.bar.moe .track b { background: var(--signal); }
+.outrow { display: grid; grid-template-columns: 62px 1fr 42px; gap: 6px; align-items: center; font-size: 12px; padding: 1px 3px; border-radius: 3px; }
+.outrow .t { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.outrow .track { height: 8px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.outrow .track b { display: block; height: 100%; background: var(--ink-2); }
+.outrow.target { background: var(--good-soft); } .outrow.target .track b { background: var(--good); }
+.outrow.sampled { background: var(--signal-soft); } .outrow.sampled .track b { background: var(--signal); }
+svg.emb { width: 100%; height: 54px; display: block; }
+.ctxstrip { margin-top: 12px; padding: 10px 12px; background: var(--panel-2); border-radius: 8px; font-size: 14px; line-height: 1.9; }
+.ctxstrip .tk { white-space: pre-wrap; border-radius: 3px; padding: 1px 0; }
+.ctxstrip .tk.cur { outline: 1.5px solid var(--signal); }
+.ctxstrip .next { margin-left: 8px; font-size: 13px; }
+.verdict { font-weight: 600; } .verdict.ok { color: var(--good); } .verdict.no { color: var(--bad); }
+
+/* scopes */
+.scopes { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; }
+@media (max-width: 1300px) { .scopes { grid-template-columns: 1fr 1fr; } .scope.wide { grid-column: 1 / -1; } }
+.scope { padding: 12px 14px; }
+.legend { display: flex; gap: 12px; font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 4px; }
+svg.chart { width: 100%; height: 190px; display: block; }
+svg.chart text { font: 11px var(--head); fill: var(--ink-3); }
+.readout { font-size: 12px; color: var(--ink-2); min-height: 18px; font-variant-numeric: tabular-nums; }
+table.heat { width: 100%; border-collapse: separate; border-spacing: 2px; font-size: 11px; margin-top: 6px; }
+table.heat td { text-align: center; padding: 3px 0; border-radius: 3px; font-variant-numeric: tabular-nums; }
+table.heat th { font-weight: 400; color: var(--ink-3); text-align: left; padding-right: 4px; white-space: nowrap; }
+
+/* evaluation bench */
+.benchgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 1300px) { .benchgrid { grid-template-columns: 1fr; } }
+.card { border: 1px solid var(--rule); border-radius: 8px; padding: 12px; background: #fff; display: flex; flex-direction: column; gap: 9px; }
+.ctlrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.ctlrow label { font-size: 12px; color: var(--ink-2); display: flex; flex-direction: column; gap: 2px; }
+.ctlrow output { font-family: var(--head); color: var(--ink); }
+.genout, .scoreout { min-height: 96px; max-height: 260px; overflow: auto; padding: 10px; border-radius: 6px; background: var(--panel-2);
+  font-size: 14px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+.genout .prompt { color: var(--ink-3); }
+.genout .g { border-bottom: 2px solid transparent; }
+.stats { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-2); flex-wrap: wrap; }
+.stats b { font-family: var(--head); color: var(--ink); font-weight: 500; }
+table.evals { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.evals th, table.evals td { padding: 5px 8px; text-align: right; border-bottom: 1px solid var(--panel-2); }
+table.evals th:first-child, table.evals td:first-child { text-align: left; }
+table.evals th { font-weight: 600; color: var(--ink-2); font-size: 12px; }
+table.evals td { font-family: var(--head); font-variant-numeric: tabular-nums; }
+.log { max-height: 190px; overflow: auto; font-size: 12.5px; display: flex; flex-direction: column-reverse; }
+.log div { padding: 2px 0; border-top: 1px solid var(--panel-2); display: flex; gap: 10px; }
+.log time { color: var(--ink-3); font-variant-numeric: tabular-nums; min-width: 60px; }
+.log .warn { color: #8A5A06; } .log .error { color: var(--bad); } .log .good { color: var(--good); }
+.toast { position: fixed; right: 20px; bottom: 20px; max-width: 420px; padding: 10px 14px; border-radius: 8px; background: var(--ink);
+  color: #fff; font-size: 13.5px; opacity: 0; transform: translateY(8px); transition: all .2s; pointer-events: none; z-index: 30; }
+.toast.show { opacity: 1; transform: none; }
+.toast.err { background: var(--bad); }
+.banner { display: none; background: var(--bad); color: #fff; padding: 6px 20px; font-size: 13px; }
+.banner.show { display: block; }
+.empty { color: var(--ink-3); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="banner" id="banner">Lost connection to the training server. Check that its window is still open; this page reconnects on its own.</div>
+<header class="topbar">
+  <div class="brand"><h1>mini-frontier-llm</h1><small id="devline">connecting&hellip;</small></div>
+  <div class="lamp" id="lamp" data-s="empty"><i></i><span id="statusText">Starting</span></div>
+  <div class="readouts">
+    <div class="ro"><b id="roStep">0</b><span>step</span></div>
+    <div class="ro"><b id="roTrain">&ndash;</b><span>train loss</span></div>
+    <div class="ro"><b id="roVal">&ndash;</b><span>validation loss</span></div>
+    <div class="ro"><b id="roTps">&ndash;</b><span>tokens per second</span></div>
+    <div class="ro"><b id="roTime">0:00</b><span>training time</span></div>
+    <div class="ro"><b id="roEta">&ndash;</b><span>time left</span></div>
+  </div>
+  <div class="ctl">
+    <button class="btn primary" id="btnStart">Start training</button>
+    <button class="btn dark" id="btnPause" disabled>Pause</button>
+    <button class="btn dark" id="btnStop" disabled>Stop</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="rail">
+    <details class="panel" open>
+      <summary>Data <small id="dataSummary"></small></summary>
+      <div class="pbody">
+        <dl class="kv" id="dataKv"></dl>
+        <div class="row"><button class="btn small" id="btnBuiltin">Use Python docs</button></div>
+        <label class="f">Text files (.txt, .md, .py, .csv, .json)
+          <input type="file" id="fileIn" multiple accept=".txt,.md,.py,.csv,.json,.log,.html,.xml,.c,.h,.cpp,.java,.js,.ts">
+        </label>
+        <label class="f">Or paste text<textarea id="pasteIn" placeholder="Paste anything you want the model to learn from"></textarea></label>
+        <div class="radio" id="modeRadio">
+          <label><input type="radio" name="mode" value="fresh" checked><span>Start fresh: new tokenizer and model</span></label>
+          <label><input type="radio" name="mode" value="append"><span>Add to current data, then retrain from scratch</span></label>
+          <label><input type="radio" name="mode" value="finetune"><span>Fine-tune the current model on this text</span></label>
+        </div>
+        <button class="btn" id="btnLoadData">Load data</button>
+        <h3>Tokenizer</h3>
+        <p class="hint">First merges learned from your data</p>
+        <div class="chips" id="merges"></div>
+        <label class="f">Try it<input id="tokIn" placeholder="Type text to see its tokens" value="The assert statement"></label>
+        <div class="chips" id="tokOut"></div>
+      </div>
+    </details>
+
+    <details class="panel">
+      <summary>Model <small id="modelSummary"></small></summary>
+      <div class="pbody">
+        <div class="note" id="pendingNote" hidden>Settings changed. Rebuild the model to apply them.</div>
+        <div class="grid2" id="modelForm">
+          <label class="f">Width<select data-k="d_model"><option>64</option><option>96</option><option>128</option><option>192</option><option>256</option><option>384</option></select></label>
+          <label class="f">Layers<input type="number" min="1" max="16" data-k="n_layers"></label>
+          <label class="f">Layer pattern<input data-k="layer_pattern"></label>
+          <label class="f">Context length<input type="number" min="32" max="2048" step="32" data-k="max_seq_len"></label>
+          <label class="f">Query heads<input type="number" min="1" max="16" data-k="n_heads"></label>
+          <label class="f">Key/value heads<input type="number" min="1" max="16" data-k="n_kv_heads"></label>
+          <label class="f">Sliding window<input type="number" min="4" max="1024" data-k="window"></label>
+          <label class="f">Sparse block size<input type="number" min="4" max="256" data-k="block_size"></label>
+          <label class="f">Blocks per query<input type="number" min="1" max="64" data-k="top_k_blocks"></label>
+          <label class="f">Experts<input type="number" min="1" max="64" data-k="n_experts"></label>
+          <label class="f">Active experts<input type="number" min="1" max="16" data-k="top_k_experts"></label>
+          <label class="f">Shared experts<input type="number" min="1" max="4" data-k="n_shared_experts"></label>
+          <label class="f">Expert width<input type="number" min="16" max="2048" step="16" data-k="d_expert"></label>
+          <label class="f">Vocabulary size<input type="number" min="260" max="8192" step="64" data-k="tokenizer_vocab"></label>
+        </div>
+        <p class="hint">Layer pattern: L is sliding-window attention, S is sparse block selection, G is full attention. The pattern repeats to fill all layers.</p>
+        <div class="row"><button class="btn small" id="btnSaveModelCfg">Save settings</button><button class="btn small" id="btnRebuild">Rebuild model</button></div>
+        <dl class="kv" id="modelKv"></dl>
+      </div>
+    </details>
+
+    <details class="panel">
+      <summary>Training <small id="trainSummary"></small></summary>
+      <div class="pbody">
+        <div class="grid2" id="trainForm">
+          <label class="f">Steps per run<input type="number" min="1" data-k="steps"></label>
+          <label class="f">Batch size<input type="number" min="1" max="256" data-k="batch"></label>
+          <label class="f">Sequence length<input type="number" min="8" max="2048" data-k="seq"></label>
+          <label class="f">Peak learning rate<input type="number" step="0.0001" min="0" data-k="lr"></label>
+          <label class="f">Warmup steps<input type="number" min="1" data-k="warmup"></label>
+          <label class="f">Weight decay<input type="number" step="0.01" min="0" data-k="weight_decay"></label>
+          <label class="f">Validate every<input type="number" min="1" data-k="eval_interval"></label>
+          <label class="f">Live view every<input type="number" min="1" data-k="probe_interval"></label>
+          <label class="f">Balance loss weight<input type="number" step="0.0001" min="0" data-k="aux_loss_coef"></label>
+          <label class="f">Router bias step<input type="number" step="0.0001" min="0" data-k="bias_update_rate"></label>
+        </div>
+        <button class="btn small" id="btnApplyTrain">Apply training settings</button>
+        <p class="hint">Learning rate warms up, then follows a cosine decay to 10% over each run. "Train more" continues from the current weights.</p>
+      </div>
+    </details>
+
+    <details class="panel">
+      <summary>Live view sentence</summary>
+      <div class="pbody">
+        <p class="hint">During training, the live view runs this sentence through the model and shows how it predicts the final token.</p>
+        <textarea id="probeIn" placeholder="Leave empty to use a held-out sample from your data"></textarea>
+        <div class="row"><button class="btn small" id="btnProbe">Follow this sentence</button><button class="btn small" id="btnProbeClear">Use a held-out sample</button></div>
+      </div>
+    </details>
+
+    <details class="panel" open>
+      <summary>Checkpoints <small id="ckSummary"></small></summary>
+      <div class="pbody">
+        <div class="row"><input id="ckName" placeholder="Name, e.g. docs-600" style="flex:1;border:1px solid var(--rule);border-radius:6px;padding:5px 8px"><button class="btn small" id="btnSave">Save</button></div>
+        <div id="ckList"></div>
+        <p class="hint">Saved in the checkpoints folder next to the app, with the tokenizer and training history.</p>
+      </div>
+    </details>
+  </aside>
+
+  <main>
+    <section class="panel" aria-labelledby="flowTitle">
+      <div class="sechead">
+        <h2 id="flowTitle">Model at work</h2>
+        <span class="caption grow" id="flowCaption">Waiting for the first pass through the model</span>
+        <label class="toggle"><input type="checkbox" id="followTog" checked>Follow live updates</label>
+        <label class="toggle"><input type="checkbox" id="animTog" checked>Animate</label>
+      </div>
+      <div class="flowwrap"><div class="stages" id="stages"></div></div>
+      <div class="ctxstrip" id="ctxStrip"><span class="empty">The context the model is reading appears here. Tokens are shaded by how much the selected layer attends to them.</span></div>
+    </section>
+
+    <div class="scopes">
+      <section class="panel scope wide">
+        <div class="sechead"><h3>Loss</h3><div class="legend"><span><i style="background:var(--trace)"></i>Train</span><span><i style="background:var(--signal)"></i>Validation</span><span><i style="background:var(--wire)"></i>Random guessing</span></div></div>
+        <svg class="chart" id="chLoss"></svg><div class="readout" id="rdLoss"></div>
+      </section>
+      <section class="panel scope">
+        <div class="sechead"><h3>Learning rate</h3></div>
+        <svg class="chart" id="chLr"></svg><div class="readout" id="rdLr"></div>
+      </section>
+      <section class="panel scope">
+        <div class="sechead"><h3>Gradient norm</h3></div>
+        <svg class="chart" id="chGn"></svg><div class="readout" id="rdGn"></div>
+      </section>
+      <section class="panel scope wide">
+        <div class="sechead"><h3>Expert routing</h3><span class="caption">Share of tokens each expert received, latest step. Even use means every expert is learning.</span></div>
+        <table class="heat" id="heat"></table>
+      </section>
+      <section class="panel scope" style="grid-column: span 2">
+        <div class="sechead"><h3>Router imbalance</h3><span class="caption">Spread of expert load; lower is more even</span></div>
+        <svg class="chart" id="chImb" style="height:150px"></svg><div class="readout" id="rdImb"></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="sechead"><h2>Evaluate</h2><span class="caption grow">Generate text, score any passage, or run the full evaluation</span></div>
+      <div class="benchgrid">
+        <div class="card">
+          <h3>Generate</h3>
+          <textarea id="genPrompt">The "while" statement</textarea>
+          <div class="ctlrow">
+            <label>Max tokens<input type="number" id="genMax" value="80" min="1" max="1000" style="border:1px solid var(--rule);border-radius:6px;padding:3px 6px"></label>
+            <label>Temperature <output id="oTemp">0.8</output><input type="range" id="genTemp" min="0.1" max="1.5" step="0.05" value="0.8"></label>
+            <label>Top-p <output id="oTopp">0.90</output><input type="range" id="genTopp" min="0.3" max="1" step="0.01" value="0.9"></label>
+            <label>Playback delay <output id="oDelay">120 ms</output><input type="range" id="genDelay" min="0" max="600" step="20" value="120"></label>
+          </div>
+          <div class="row">
+            <button class="btn primary" id="btnGen">Generate</button><button class="btn" id="btnGenStop" disabled>Stop</button>
+            <label class="toggle"><input type="checkbox" id="genTrace" checked>Show each token in the live view</label>
+          </div>
+          <div class="genout" id="genOut"><span class="empty">Generated text appears here. Underline strength shows how confident the model was in each token.</span></div>
+          <div class="stats" id="genStats"></div>
+        </div>
+        <div class="card">
+          <h3>Score a passage</h3>
+          <textarea id="scoreIn">The "while" statement is used for repeated execution as long as an expression is true.</textarea>
+          <div class="row"><button class="btn" id="btnScore">Score text</button><button class="btn" id="btnInspect">Show in live view</button></div>
+          <div class="stats" id="scoreStats"></div>
+          <div class="scoreout" id="scoreOut"><span class="empty">Each token is shaded by how surprised the model was. Hover a token to see what it expected instead.</span></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="row"><h3 style="flex:1">Evaluation runs</h3><button class="btn" id="btnEval">Run evaluation</button></div>
+        <table class="evals" id="evalTable"><thead><tr><th>Step</th><th>Validation loss</th><th>Perplexity</th><th>Top-1 accuracy</th><th>Top-5 accuracy</th><th>Train loss</th><th>Overfitting gap</th><th>Forward pass</th></tr></thead><tbody><tr><td colspan="8" class="empty" style="text-align:left">Run an evaluation to measure the model on held-out text. Each run is kept here so you can compare checkpoints.</td></tr></tbody></table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="sechead"><h2>Event log</h2></div>
+      <div class="log" id="log"></div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const vis = (t) => String(t).replace(/ /g, "␣").replace(/\n/g, "↵").replace(/\t/g, "⇥");
+const fmt = (x, d = 3) => (x == null || isNaN(x) ? "–" : Number(x).toFixed(d));
+const pct = (x, d = 1) => (x == null ? "–" : (x * 100).toFixed(d) + "%");
+const clock = (s) => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return m + ":" + String(s % 60).padStart(2, "0"); };
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let S = null;                 // latest full state from the server
+let H = null;                 // history (mutated live)
+let focusLayer = null;        // which layer the context strip shows
+let lastTrace = null;
+let evalRuns = [];
+let stepTimes = [];           // for ETA
+
+/* ---------------- API ---------------- */
+async function api(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { toast(data.error || "Request failed", true); throw new Error(data.error); }
+  return data;
+}
+function toast(msg, err) {
+  const t = $("toast"); t.textContent = msg; t.className = "toast show" + (err ? " err" : "");
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = "toast"), err ? 6000 : 2800);
+}
+async function busy(btn, fn) {
+  const old = btn.textContent; btn.disabled = true;
+  try { await fn(); } catch (e) { /* toast already shown */ } finally { btn.disabled = false; btn.textContent = old; updateControls(); }
+}
+
+/* ---------------- state rendering ---------------- */
+async function refresh() {
+  const res = await fetch("/api/state"); applyState(await res.json());
+}
+function applyState(st) {
+  S = st; H = st.history;
+  $("devline").textContent = `PyTorch ${st.torch} on ${st.device}, ${st.threads} threads`;
+  renderStatus(); renderData(); renderModel(); renderTrain(); renderCheckpoints(); renderLog(st.logs);
+  renderHeat(st.expert_load); scheduleCharts();
+  const shown = $("stages").querySelectorAll(".stage.layer").length;
+  if (st.last_trace && (!lastTrace || shown !== st.last_trace.layers.length) && $("followTog").checked) renderTrace(st.last_trace);
+  if (st.probe_text != null && document.activeElement !== $("probeIn")) $("probeIn").value = st.probe_text || "";
+}
+function renderStatus() {
+  const s = S.status, labels = { empty: "No model", ready: "Ready", training: "Training", paused: "Paused", done: "Finished", stopped: "Stopped", error: "Error" };
+  $("lamp").dataset.s = s; $("statusText").textContent = labels[s] || s;
+  $("roStep").textContent = S.run_end > S.step || s === "training" || s === "paused" ? `${S.step} / ${S.run_end}` : S.step;
+  $("roTrain").textContent = H.train.length ? fmt(H.train.at(-1)) : "–";
+  $("roVal").textContent = H.val.length ? fmt(H.val.at(-1)) : "–";
+  $("roTime").textContent = clock(S.elapsed || 0);
+  updateControls();
+}
+function updateControls() {
+  if (!S) return;
+  const s = S.status, running = s === "training" || s === "paused";
+  $("btnStart").disabled = running;
+  $("btnStart").textContent = S.step > 0 ? "Train more" : "Start training";
+  $("btnPause").disabled = !running;
+  $("btnPause").textContent = s === "paused" ? "Resume" : "Pause";
+  $("btnStop").disabled = !running;
+  $("btnRebuild").disabled = running; $("btnLoadData").disabled = s === "training"; $("btnBuiltin").disabled = s === "training";
+}
+function renderData() {
+  const d = S.data || {};
+  const names = (d.datasets || []).map((x) => x.name).join(", ") || "none";
+  $("dataSummary").textContent = d.tokens ? `${(d.tokens / 1000).toFixed(0)}k tokens` : "";
+  const modeText = { fresh: "trained from scratch", finetune: "fine-tuning" }[d.mode] || "–";
+  $("dataKv").innerHTML = [
+    ["Dataset", esc(names)], ["Use", modeText], ["Characters", (d.chars || 0).toLocaleString()],
+    ["Tokens", (d.tokens || 0).toLocaleString()], ["Characters per token", d.chars_per_token ?? "–"],
+    ["Train / validation", d.train_tokens ? `${d.train_tokens.toLocaleString()} / ${d.val_tokens.toLocaleString()}` : "–"],
+    ["Vocabulary", d.vocab ?? "–"],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  $("merges").innerHTML = (d.first_merges || []).map((m) => `<span class="chip">${esc(vis(m))}</span>`).join("");
+  tokPreview();
+}
+function fillForm(formId, cfg) {
+  for (const el of $(formId).querySelectorAll("[data-k]")) {
+    if (document.activeElement === el) continue;
+    const v = cfg[el.dataset.k]; if (v != null) el.value = v;
+  }
+}
+function readForm(formId) {
+  const out = {}; for (const el of $(formId).querySelectorAll("[data-k]")) out[el.dataset.k] = el.value; return out;
+}
+function renderModel() {
+  fillForm("modelForm", S.model_cfg);
+  $("pendingNote").hidden = !S.rebuild_pending;
+  const p = S.params || {};
+  $("modelSummary").textContent = p.total ? `${(p.total / 1e6).toFixed(2)}M params` : "";
+  const dens = (S.layer_types || []).map((t, i) => `${i + 1}: ${t} ${S.densities[i] != null ? "(" + pct(S.densities[i], 0) + ")" : ""}`).join("<br>");
+  $("modelKv").innerHTML = [
+    ["Parameters", p.total ? p.total.toLocaleString() : "–"],
+    ["Active per token", p.active ? `${p.active.toLocaleString()} (${pct(p.active / p.total, 0)})` : "–"],
+    ["Layers and attention reach", dens || "–"],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+}
+function renderTrain() {
+  fillForm("trainForm", S.train_cfg);
+  $("trainSummary").textContent = `${S.train_cfg.steps} steps, batch ${S.train_cfg.batch}`;
+}
+function renderCheckpoints() {
+  const list = S.checkpoints || [];
+  $("ckSummary").textContent = list.length ? `${list.length} saved` : "";
+  $("ckList").innerHTML = list.length ? list.map((c) => `<div class="ckpt"><span>${esc(c.name)} <span class="faint">${c.modified}, ${(c.size_kb / 1024).toFixed(1)} MB</span></span><button class="btn small" data-load="${esc(c.name)}">Load</button></div>`).join("")
+    : `<p class="hint">No checkpoints yet.</p>`;
+}
+function renderLog(entries) { $("log").innerHTML = ""; (entries || []).forEach(addLog); }
+function addLog(e) {
+  const div = document.createElement("div");
+  div.innerHTML = `<time>${esc(e.t)}</time><span class="${esc(e.level)}">${esc(e.msg)}</span>`;
+  $("log").prepend(div);
+  while ($("log").children.length > 300) $("log").lastChild.remove();
+}
+
+/* ---------------- charts ---------------- */
+let chartPending = false;
+function scheduleCharts() { if (!chartPending) { chartPending = true; requestAnimationFrame(() => { chartPending = false; drawCharts(); }); } }
+function niceTicks(lo, hi, n = 4) {
+  if (hi - lo < 1e-12) { hi = lo + 1; }
+  const step0 = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(step0))), r = step0 / mag;
+  const step = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
+  const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-12; v += step) ticks.push(+v.toPrecision(10));
+  return ticks;
+}
+function lineChart(svg, series, opts = {}) {
+  const W = svg.clientWidth || 600, Hh = svg.clientHeight || 190, m = { l: 44, r: 10, t: 8, b: 22 };
+  svg.setAttribute("viewBox", `0 0 ${W} ${Hh}`);
+  const all = series.flatMap((s) => s.xs.map((x, i) => [x, s.ys[i]])).filter((p) => p[1] != null && isFinite(p[1]));
+  if (!all.length) { svg.innerHTML = `<text x="${W / 2}" y="${Hh / 2}" text-anchor="middle">No data yet</text>`; return null; }
+  let x0 = Math.min(...all.map((p) => p[0])), x1 = Math.max(...all.map((p) => p[0]));
+  let y0 = opts.y0 ?? Math.min(...all.map((p) => p[1])), y1 = Math.max(...all.map((p) => p[1]));
+  if (opts.extraY != null) { y1 = Math.max(y1, opts.extraY); }
+  if (x1 === x0) x1 = x0 + 1; const pad = (y1 - y0) * 0.06 || 0.1; y0 = opts.y0 ?? y0 - pad; y1 += pad;
+  const X = (x) => m.l + ((x - x0) / (x1 - x0)) * (W - m.l - m.r), Y = (y) => Hh - m.b - ((y - y0) / (y1 - y0)) * (Hh - m.t - m.b);
+  let g = "";
+  for (const t of niceTicks(y0, y1)) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="#E1E6EC"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${opts.fmtY ? opts.fmtY(t) : +t.toPrecision(3)}</text>`;
+  for (const t of niceTicks(x0, x1, 5)) g += `<text x="${X(t)}" y="${Hh - 6}" text-anchor="middle">${t}</text>`;
+  if (opts.hline != null && opts.hline <= y1) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(opts.hline)}" y2="${Y(opts.hline)}" stroke="var(--wire)" stroke-dasharray="4 4"/>`;
+  for (const s of series) {
+    const pts = s.xs.map((x, i) => [x, s.ys[i]]).filter((p) => p[1] != null && isFinite(p[1]));
+    if (!pts.length) continue;
+    const step = Math.max(1, Math.floor(pts.length / 800));
+    const d = pts.filter((_, i) => i % step === 0 || i === pts.length - 1).map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 1.6}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""}/>`;
+    if (s.dots) g += pts.map((p) => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="2.6" fill="${s.color}"/>`).join("");
+  }
+  g += `<line class="hover" x1="0" x2="0" y1="${m.t}" y2="${Hh - m.b}" stroke="var(--ink-3)" stroke-dasharray="2 3" visibility="hidden"/>`;
+  svg.innerHTML = g;
+  return { X, x0, x1, m, W };
+}
+function hoverable(svg, readoutEl, getSeries, fmtVal) {
+  svg.addEventListener("mousemove", (ev) => {
+    const meta = svg._meta; if (!meta) return;
+    const r = svg.getBoundingClientRect(), px = ((ev.clientX - r.left) / r.width) * meta.W;
+    const x = meta.x0 + ((px - meta.m.l) / (meta.W - meta.m.l - meta.m.r)) * (meta.x1 - meta.x0);
+    const parts = [];
+    for (const s of getSeries()) {
+      if (!s.xs.length) continue;
+      let best = 0; for (let i = 1; i < s.xs.length; i++) if (Math.abs(s.xs[i] - x) < Math.abs(s.xs[best] - x)) best = i;
+      parts.push(`${s.name} ${fmtVal(s.ys[best])} at step ${s.xs[best]}`);
+    }
+    readoutEl.textContent = parts.join("   ");
+    const line = svg.querySelector("line.hover"); if (line) { line.setAttribute("x1", meta.X(Math.round(x))); line.setAttribute("x2", meta.X(Math.round(x))); line.setAttribute("visibility", "visible"); }
+  });
+  svg.addEventListener("mouseleave", () => { readoutEl.textContent = ""; const l = svg.querySelector("line.hover"); if (l) l.setAttribute("visibility", "hidden"); });
+}
+const lossSeries = () => [{ name: "Train", xs: H.step, ys: H.train, color: "var(--trace)" }, { name: "Validation", xs: H.val_step, ys: H.val, color: "var(--signal)", width: 2, dots: true }];
+const lrSeries = () => [{ name: "Learning rate", xs: H.step, ys: H.lr, color: "var(--trace)" }];
+const gnSeries = () => [{ name: "Gradient norm", xs: H.step, ys: H.grad_norm, color: "var(--ink-2)", width: 1.2 }];
+const imbSeries = () => [{ name: "Imbalance", xs: H.step, ys: H.imbalance, color: "var(--signal)" }];
+function drawCharts() {
+  if (!H) return;
+  const uniform = S && S.data && S.data.vocab ? Math.log(S.data.vocab) : null;
+  $("chLoss")._meta = lineChart($("chLoss"), lossSeries(), { hline: uniform, extraY: H.step.length ? null : uniform });
+  $("chLr")._meta = lineChart($("chLr"), lrSeries(), { y0: 0, fmtY: (t) => t.toExponential(0) });
+  $("chGn")._meta = lineChart($("chGn"), gnSeries(), { y0: 0 });
+  $("chImb")._meta = lineChart($("chImb"), imbSeries(), { y0: 0 });
+}
+hoverable($("chLoss"), $("rdLoss"), lossSeries, (v) => fmt(v));
+hoverable($("chLr"), $("rdLr"), lrSeries, (v) => Number(v).toExponential(2));
+hoverable($("chGn"), $("rdGn"), gnSeries, (v) => fmt(v, 2));
+hoverable($("chImb"), $("rdImb"), imbSeries, (v) => fmt(v, 2));
+window.addEventListener("resize", scheduleCharts);
+
+function renderHeat(load) {
+  if (!load || !load.length) { $("heat").innerHTML = `<tr><td class="empty" style="text-align:left">Appears once training starts.</td></tr>`; return; }
+  const E = load[0].length, ideal = 1 / E;
+  let html = `<tr><th></th>${Array.from({ length: E }, (_, e) => `<th style="text-align:center">E${e + 1}</th>`).join("")}</tr>`;
+  load.forEach((row, li) => {
+    html += `<tr><th>Layer ${li + 1}</th>` + row.map((v) => {
+      const a = Math.min(1, v / (2 * ideal));
+      return `<td style="background:rgba(212,134,10,${(0.08 + 0.8 * a).toFixed(2)});color:${a > 0.6 ? "#2A1A02" : "var(--ink-2)"}">${(v * 100).toFixed(0)}%</td>`;
+    }).join("") + "</tr>";
+  });
+  $("heat").innerHTML = html;
+}
+
+/* ---------------- live process-flow view ---------------- */
+function buildStages(nLayers) {
+  const st = $("stages"); st.innerHTML = "";
+  const add = (html, cls, idx) => {
+    if (st.children.length) { const w = document.createElement("div"); w.className = "wire"; w.innerHTML = "<i></i>"; st.appendChild(w); }
+    const d = document.createElement("div"); d.className = "stage " + (cls || ""); d.innerHTML = html; if (idx != null) d.dataset.layer = idx; st.appendChild(d); return d;
+  };
+  add(`<h3>Tokenizer <small id="sgTokCap"></small></h3><div class="toklist" id="sgTok"></div>`);
+  add(`<h3>Embedding <small id="sgEmbCap"></small></h3><svg class="emb" id="sgEmb" viewBox="0 0 160 54" preserveAspectRatio="none"></svg><div class="lbl"><span>first 32 of the vector's numbers</span></div>`);
+  for (let i = 0; i < nLayers; i++) {
+    const d = add(`<h3>Layer ${i + 1} <small id="lyTag${i}"></small></h3>
+      <div class="lbl"><span>Attention, last tokens</span><span id="lyBeyond${i}"></span></div>
+      <canvas class="attn" id="lyAttn${i}" width="320" height="92"></canvas>
+      <div class="lbl"><span>Experts chosen</span><span id="lyGate${i}"></span></div>
+      <div class="experts" id="lyEx${i}"></div>
+      <div class="bars"><div class="bar"><span>attention</span><div class="track"><b id="lyWa${i}"></b></div><span class="num" id="lyWaV${i}"></span></div>
+      <div class="bar moe"><span>experts</span><div class="track"><b id="lyWm${i}"></b></div><span class="num" id="lyWmV${i}"></span></div></div>`, "layer", i);
+    d.addEventListener("click", () => { focusLayer = i; markFocus(); if (lastTrace) renderContext(lastTrace); });
+  }
+  add(`<h3>Next token <small id="sgOutCap"></small></h3><div id="sgOut"></div>`);
+  markFocus();
+}
+function markFocus() { document.querySelectorAll(".stage.layer").forEach((el) => el.classList.toggle("focus", +el.dataset.layer === focusLayer)); }
+
+function pulse() {
+  if (!$("animTog").checked || reduceMotion) return;
+  const nodes = [...$("stages").children];
+  nodes.forEach((el, k) => {
+    setTimeout(() => {
+      if (el.classList.contains("wire")) { el.classList.remove("go"); void el.offsetWidth; el.classList.add("go"); }
+      else { el.classList.add("hot"); setTimeout(() => el.classList.remove("hot"), 380); }
+    }, k * 45);
+  });
+}
+
+function drawAttn(canvas, heads, allowed) {
+  const ctx = canvas.getContext("2d"), H_ = heads.length, T = heads[0].length;
+  const W = canvas.width, Hc = canvas.height, cw = W / T, ch = Hc / H_;
+  ctx.clearRect(0, 0, W, Hc);
+  for (let h = 0; h < H_; h++) {
+    const mx = Math.max(...heads[h], 1e-9);
+    for (let t = 0; t < T; t++) {
+      if (!allowed[h][t]) {
+        ctx.fillStyle = "#E9EDF2"; ctx.fillRect(t * cw, h * ch, cw - 1, ch - 1);
+        ctx.strokeStyle = "#D5DCE4"; ctx.beginPath(); ctx.moveTo(t * cw, h * ch + ch - 1); ctx.lineTo(t * cw + cw - 1, h * ch); ctx.stroke();
+        continue;
+      }
+      const a = Math.sqrt(heads[h][t] / mx);
+      ctx.fillStyle = `rgba(44,103,163,${(0.06 + 0.94 * a).toFixed(3)})`;
+      ctx.fillRect(t * cw, h * ch, cw - 1, ch - 1);
+    }
+  }
+}
+
+function renderTrace(tr) {
+  const L = tr.layers.length;
+  if ($("stages").querySelectorAll(".stage.layer").length !== L) { focusLayer = L - 1; buildStages(L); }
+  if (focusLayer == null || focusLayer >= L) focusLayer = L - 1;
+  lastTrace = tr;
+  const toks = tr.tokens, n = toks.length;
+
+  const capSrc = { probe: `Training step ${tr.step}: the model reads a held-out sentence and predicts its next token`,
+    generate: `Generating: each new token passes through every stage below`, inspect: `Inspecting your text: what the model predicts after its last token` };
+  $("flowCaption").textContent = capSrc[tr.source] || "";
+
+  $("sgTokCap").textContent = `${tr.context_len} in context`;
+  $("sgTok").innerHTML = toks.slice(-7).map((t, i, arr) => `<div class="${i === arr.length - 1 ? "cur" : ""}"><span>${esc(vis(t))}</span><span>${tr.token_ids[n - arr.length + i]}</span></div>`).join("");
+
+  const v = tr.embed.vec, mx = Math.max(...v.map(Math.abs), 1e-9), bw = 160 / v.length;
+  $("sgEmb").innerHTML = `<line x1="0" x2="160" y1="27" y2="27" stroke="#CBD3DC" stroke-width=".6"/>` + v.map((x, i) => {
+    const h = (Math.abs(x) / mx) * 25; return `<rect x="${i * bw + .4}" y="${x >= 0 ? 27 - h : 27}" width="${bw - .8}" height="${h}" fill="${x >= 0 ? "#D4860A" : "#2C67A3"}"/>`;
+  }).join("");
+  $("sgEmbCap").textContent = `length ${fmt(tr.embed.norm, 2)}`;
+
+  const maxW = Math.max(...tr.layers.flatMap((l) => [l.writes.attn_write, l.writes.moe_write]), 1e-9);
+  tr.layers.forEach((ly, i) => {
+    const tag = ly.type === "local" ? `window ${tr.config.window}` : ly.type === "sparse" ? `sparse` : "full";
+    $("lyTag" + i).textContent = tag;
+    drawAttn($("lyAttn" + i), ly.heads, ly.allowed);
+    const beyond = ly.beyond.reduce((a, b) => a + b, 0) / ly.beyond.length;
+    let extra = beyond > 0.005 ? `${pct(beyond, 0)} earlier` : "";
+    if (ly.type === "sparse" && ly.blocks.length) extra = `blocks ${ly.blocks.join(", ")}` + (extra ? `, ${extra}` : "");
+    $("lyBeyond" + i).textContent = extra;
+    const ex = ly.experts, E = ex.affinity.length;
+    $("lyEx" + i).innerHTML = Array.from({ length: E }, (_, e) => {
+      const k = ex.chosen.indexOf(e), on = k >= 0;
+      return `<div class="ex ${on ? "on" : ""}" title="Expert ${e + 1}: affinity ${fmt(ex.affinity[e], 2)}${on ? ", gate " + pct(ex.gates[k], 0) : ""}">
+        ${on ? `<div class="fill" style="opacity:${(0.25 + 0.75 * ex.gates[k]).toFixed(2)}"></div>` : ""}<div class="aff" style="width:${(ex.affinity[e] * 100).toFixed(0)}%"></div><span>${e + 1}</span></div>`;
+    }).join("") + `<div class="ex shared" title="Shared expert: sees every token"><span>shared</span></div>`;
+    $("lyGate" + i).textContent = ex.chosen.map((e, k) => `E${e + 1} ${pct(ex.gates[k], 0)}`).join(", ");
+    $("lyWa" + i).style.width = pct(ly.writes.attn_write / maxW, 0); $("lyWaV" + i).textContent = fmt(ly.writes.attn_write, 2);
+    $("lyWm" + i).style.width = pct(ly.writes.moe_write / maxW, 0); $("lyWmV" + i).textContent = fmt(ly.writes.moe_write, 2);
+  });
+
+  const top = tr.output.top.slice(0, 8), pmax = Math.max(top[0].p, 1e-9);
+  $("sgOut").innerHTML = top.map((o) => {
+    const isT = tr.target && o.t === tr.target.t, isS = tr.sampled && o.id === tr.sampled.id;
+    return `<div class="outrow ${isT ? "target" : ""} ${isS ? "sampled" : ""}"><span class="t">${esc(vis(o.t))}</span><div class="track"><b style="width:${((o.p / pmax) * 100).toFixed(0)}%"></b></div><span class="num">${pct(o.p, 0)}</span></div>`;
+  }).join("");
+  $("sgOutCap").textContent = `entropy ${fmt(tr.output.entropy, 2)}`;
+  renderContext(tr);
+  pulse();
+}
+
+function renderContext(tr) {
+  const ly = tr.layers[focusLayer] || tr.layers.at(-1), n = tr.tokens.length;
+  const mean = tr.tokens.map((_, t) => ly.heads.reduce((a, h) => a + h[t], 0) / ly.heads.length);
+  const mx = Math.max(...mean, 1e-9);
+  let html = `<span class="faint">Layer ${ly.index + 1} attention from the last token${tr.context_len > n ? `, last ${n} of ${tr.context_len} tokens` : ""}: </span>`;
+  html += tr.tokens.map((t, i) => {
+    const a = Math.sqrt(mean[i] / mx);
+    return `<span class="tk ${i === n - 1 ? "cur" : ""}" title="attention ${pct(mean[i], 1)}" style="background:rgba(44,103,163,${(0.04 + 0.5 * a).toFixed(3)})">${esc(t)}</span>`;
+  }).join("");
+  const top1 = tr.output.top[0];
+  if (tr.target) {
+    const ok = tr.target.rank === 1;
+    html += `<span class="next">predicts <b>${esc(vis(top1.t))}</b> (${pct(top1.p, 0)}), actual <b>${esc(vis(tr.target.t))}</b> at ${pct(tr.target.p, 1)}: <span class="verdict ${ok ? "ok" : "no"}">${ok ? "correct" : "rank " + tr.target.rank}</span></span>`;
+  } else if (tr.sampled) {
+    html += `<span class="next">sampled <b>${esc(vis(tr.sampled.t))}</b> at ${pct(tr.sampled.p, 1)}</span>`;
+  } else {
+    html += `<span class="next">most likely next: <b>${esc(vis(top1.t))}</b> (${pct(top1.p, 0)})</span>`;
+  }
+  $("ctxStrip").innerHTML = html;
+}
+
+/* ---------------- live events ---------------- */
+let genTokens = [];
+function connect() {
+  const es = new EventSource("/api/events");
+  es.onopen = () => { $("banner").classList.remove("show"); refresh(); };
+  es.onerror = () => { $("banner").classList.add("show"); };
+  es.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    switch (m.type) {
+      case "state": applyState(m.state); break;
+      case "status": Object.assign(S, { status: m.status, step: m.step, run_end: m.run_end, elapsed: m.elapsed }); renderStatus(); if (m.status !== "training") { $("roEta").textContent = "–"; refresh(); } break;
+      case "metric": onMetric(m); break;
+      case "val": H.val_step.push(m.step); H.val.push(m.val); $("roVal").textContent = fmt(m.val); scheduleCharts(); break;
+      case "experts": S.expert_load = m.load; renderHeat(m.load); break;
+      case "trace": if ($("followTog").checked) renderTrace(m); break;
+      case "log": addLog(m); break;
+      case "gen_start": onGenStart(m); break;
+      case "gen_token": onGenToken(m); break;
+      case "gen_end": onGenEnd(m); break;
+    }
+  };
+}
+function onMetric(m) {
+  if (!S) return;
+  for (const [k, v] of [["step", m.step], ["train", m.train], ["lr", m.lr], ["aux", m.aux], ["imbalance", m.imbalance], ["tps", m.tps], ["grad_norm", m.grad_norm]]) H[k].push(v);
+  S.step = m.step; S.run_end = m.run_end; S.elapsed = m.elapsed;
+  $("roStep").textContent = `${m.step} / ${m.run_end}`; $("roTrain").textContent = fmt(m.train);
+  $("roTps").textContent = Math.round(m.tps).toLocaleString(); $("roTime").textContent = clock(m.elapsed);
+  stepTimes.push([performance.now(), m.step]); if (stepTimes.length > 40) stepTimes.shift();
+  if (stepTimes.length > 5) {
+    const [t0, s0] = stepTimes[0], [t1, s1] = stepTimes.at(-1), rate = (s1 - s0) / ((t1 - t0) / 1000);
+    $("roEta").textContent = rate > 0 ? clock((m.run_end - m.step) / rate) : "–";
+  }
+  scheduleCharts();
+}
+
+/* ---------------- generation ---------------- */
+function onGenStart(m) {
+  genTokens = []; $("genOut").innerHTML = `<span class="prompt">${esc(m.prompt)}</span><span id="genLive"></span>`;
+  $("genStats").textContent = ""; $("btnGen").disabled = true; $("btnGenStop").disabled = false;
+}
+function onGenToken(m) {
+  genTokens.push(m);
+  const span = document.createElement("span"); span.className = "g"; span.textContent = m.t;
+  span.title = `p ${pct(m.p, 1)}`; span.style.borderBottomColor = `rgba(212,134,10,${(0.15 + 0.85 * m.p).toFixed(2)})`;
+  const live = $("genLive"); if (live) live.appendChild(span);
+  $("genOut").scrollTop = $("genOut").scrollHeight;
+}
+function onGenEnd(m) {
+  $("btnGen").disabled = false; $("btnGenStop").disabled = true;
+  const avgp = genTokens.length ? genTokens.reduce((a, t) => a + t.p, 0) / genTokens.length : 0;
+  $("genStats").innerHTML = `<span><b>${m.tokens}</b> tokens</span><span><b>${m.seconds}</b> s including playback delay</span><span>average confidence <b>${pct(avgp, 0)}</b></span>${m.stopped ? "<span>stopped early</span>" : ""}`;
+}
+
+/* ---------------- wiring ---------------- */
+$("btnStart").onclick = () => busy($("btnStart"), () => api("/api/train/start"));
+$("btnPause").onclick = () => api(S.status === "paused" ? "/api/train/resume" : "/api/train/pause").catch(() => {});
+$("btnStop").onclick = () => api("/api/train/stop").catch(() => {});
+$("btnBuiltin").onclick = () => busy($("btnBuiltin"), async () => { $("btnBuiltin").textContent = "Loading…"; await api("/api/data", { source: "builtin", mode: "fresh" }); toast("Loaded the Python documentation."); });
+$("btnLoadData").onclick = () => busy($("btnLoadData"), async () => {
+  const mode = document.querySelector("input[name=mode]:checked").value;
+  const files = [...$("fileIn").files];
+  let text = "", name = "pasted text";
+  if (files.length) {
+    const parts = await Promise.all(files.map((f) => f.text()));
+    text = parts.join("\n<|endoftext|>\n"); name = files.map((f) => f.name).join(", ").slice(0, 80);
+  }
+  if ($("pasteIn").value.trim()) { text = text ? text + "\n<|endoftext|>\n" + $("pasteIn").value : $("pasteIn").value; if (!files.length) name = "pasted text"; }
+  if (!text.trim()) { toast("Choose a file or paste some text first.", true); return; }
+  if (mode !== "finetune" && S && S.step > 0 && !confirm("This builds a new tokenizer and model, and the trained weights are discarded. Save a checkpoint first if you want them. Continue?")) return;
+  $("btnLoadData").textContent = "Training tokenizer…";
+  await api("/api/data", { source: "text", text, name, mode });
+  $("fileIn").value = ""; toast(mode === "finetune" ? "Fine-tuning data loaded. Press Train more." : "Data loaded and model rebuilt.");
+});
+let tokTimer = null;
+async function tokPreview() {
+  if (!S || !S.data || !S.data.vocab) return;
+  const r = await api("/api/tokenize", { text: $("tokIn").value }).catch(() => null); if (!r) return;
+  $("tokOut").innerHTML = r.tokens.map((t, i) => `<span class="chip ${i % 2 ? "alt" : ""}">${esc(vis(t.t))}<sub>${t.id}</sub></span>`).join("") + `<span class="hint" style="margin-left:4px">${r.n} tokens for ${r.chars} characters</span>`;
+}
+$("tokIn").oninput = () => { clearTimeout(tokTimer); tokTimer = setTimeout(tokPreview, 200); };
+$("btnSaveModelCfg").onclick = () => busy($("btnSaveModelCfg"), () => api("/api/config", { model: readForm("modelForm") }));
+$("btnRebuild").onclick = () => busy($("btnRebuild"), async () => {
+  if (S.step > 0 && !confirm("Rebuilding discards the trained weights. Save a checkpoint first if you want them. Rebuild now?")) return;
+  await api("/api/config", { model: readForm("modelForm") }); await api("/api/model/rebuild"); toast("Model rebuilt.");
+});
+$("btnApplyTrain").onclick = () => busy($("btnApplyTrain"), async () => { await api("/api/config", { train: readForm("trainForm") }); toast("Training settings applied."); });
+$("btnProbe").onclick = () => api("/api/probe", { text: $("probeIn").value }).then(() => toast("The live view now follows your sentence.")).catch(() => {});
+$("btnProbeClear").onclick = () => { $("probeIn").value = ""; api("/api/probe", { text: "" }).catch(() => {}); };
+$("btnSave").onclick = () => busy($("btnSave"), async () => { await api("/api/checkpoint/save", { name: $("ckName").value || `step${S.step}` }); $("ckName").value = ""; toast("Checkpoint saved."); });
+$("ckList").onclick = (ev) => {
+  const name = ev.target.dataset && ev.target.dataset.load; if (!name) return;
+  if (S.step > 0 && !confirm(`Load '${name}'? The current weights are replaced.`)) return;
+  busy(ev.target, () => api("/api/checkpoint/load", { name }));
+};
+for (const [inp, out, f] of [["genTemp", "oTemp", (v) => (+v).toFixed(2)], ["genTopp", "oTopp", (v) => (+v).toFixed(2)], ["genDelay", "oDelay", (v) => v + " ms"]])
+  $(inp).oninput = () => ($(out).textContent = f($(inp).value));
+$("btnGen").onclick = () => api("/api/generate", { prompt: $("genPrompt").value, max_tokens: +$("genMax").value, temperature: +$("genTemp").value,
+  top_p: +$("genTopp").value, delay_ms: +$("genDelay").value, trace: $("genTrace").checked }).catch(() => {});
+$("btnGenStop").onclick = () => api("/api/generate/stop").catch(() => {});
+$("btnScore").onclick = () => busy($("btnScore"), async () => {
+  const r = await api("/api/score", { text: $("scoreIn").value });
+  const maxL = Math.max(...r.tokens.slice(1).map((t) => t.loss), 1e-9);
+  $("scoreOut").innerHTML = r.tokens.map((t, i) => {
+    if (i === 0) return `<span class="faint" title="first token: nothing to predict it from">${esc(t.t)}</span>`;
+    const a = Math.min(1, t.loss / Math.max(maxL, 6));
+    return `<span title="loss ${fmt(t.loss, 2)}, probability ${pct(t.p, 1)}${t.hit ? ", predicted correctly" : `, model expected ${vis(t.pred)}`}" style="background:rgba(184,59,50,${(0.05 + 0.6 * a).toFixed(2)});border-radius:3px">${esc(t.t)}</span>`;
+  }).join("");
+  $("scoreStats").innerHTML = `<span>perplexity <b>${r.perplexity}</b></span><span>mean loss <b>${r.mean_loss}</b></span><span>bits per character <b>${r.bits_per_char}</b></span><span>next token guessed right <b>${pct(r.top1, 0)}</b> of ${r.n}</span>`;
+});
+$("btnInspect").onclick = () => busy($("btnInspect"), async () => { $("followTog").checked = true; await api("/api/inspect", { text: $("scoreIn").value }); window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" }); });
+$("btnEval").onclick = () => busy($("btnEval"), async () => {
+  $("btnEval").textContent = "Evaluating…";
+  const r = await api("/api/eval"); evalRuns.unshift(r);
+  $("evalTable").querySelector("tbody").innerHTML = evalRuns.slice(0, 8).map((e) => `<tr><td>${e.step}</td><td>${fmt(e.val.loss)}</td><td>${fmt(e.val.perplexity, 1)}</td><td>${pct(e.val.top1)}</td><td>${pct(e.val.top5)}</td><td>${fmt(e.train.loss)}</td><td>${fmt(e.gap)}</td><td>${fmt(e.speed.forward_ms, 1)} ms</td></tr>`).join("") +
+    `<tr><td colspan="8" class="faint" style="text-align:left">Random guessing scores a loss of ${fmt(evalRuns[0].uniform_loss)}. A growing gap between train and validation loss means the model is memorizing.</td></tr>`;
+});
+document.addEventListener("keydown", (e) => { if (e.key === " " && e.target === document.body && S && (S.status === "training" || S.status === "paused")) { e.preventDefault(); $("btnPause").click(); } });
+
+refresh().then(connect).catch(() => { $("banner").classList.add("show"); setTimeout(() => location.reload(), 3000); });
+</script>
+</body>
+</html>
